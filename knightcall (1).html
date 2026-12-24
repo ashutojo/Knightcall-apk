@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f141a">
+<title>Knightcall</title>
+<style>
+/* Layout: one centered column, phone-first. Board is the hero; voice controls sit under the board. */
+:root {
+  --bg: #eef1f4; --panel: #ffffff; --ink: #18202a; --muted: #5d6b7a; --line: #d5dbe2;
+  --sq-light: #d8dee8; --sq-dark: #7289a6;
+  --accent: #e0a030; --accent-ink: #261a00;
+  --good: #2f9e63; --bad: #d64545;
+  --wp: #ffffff; --wp-stroke: #1b2430; --bp: #1b2430; --bp-stroke: #dbe3ec;
+  --last: rgba(224,160,48,.5);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --glyphs: "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "DejaVu Sans", "Apple Symbols", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141a; --panel: #18202a; --ink: #e8edf2; --muted: #93a1b1; --line: #2a3541;
+    --sq-light: #b4bfcf; --sq-dark: #4f6580; --last: rgba(224,160,48,.55);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141a; --panel: #18202a; --ink: #e8edf2; --muted: #93a1b1; --line: #2a3541;
+  --sq-light: #b4bfcf; --sq-dark: #4f6580; --last: rgba(224,160,48,.55);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 16px/1.4 var(--font); touch-action: manipulation; }
+body { padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+#app { max-width: 540px; margin: 0 auto; }
+h1, h2, h3, p { margin: 0; }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.screen { display: flex; flex-direction: column; gap: 14px; padding-top: 6px; }
+.brand { display: grid; gap: 4px; padding: 18px 0 6px; }
+.brand h1 { font-size: 2.1rem; letter-spacing: -.02em; line-height: 1.05; }
+.brand p { color: var(--muted); }
+.logo { width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center; background: var(--sq-dark); color: var(--wp); font: 36px/1 var(--glyphs); -webkit-text-stroke: 1px var(--wp-stroke); margin-bottom: 8px; }
+.field { display: grid; gap: 6px; }
+.field > span, .stepHead { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+input[type=text], textarea { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+textarea { min-height: 96px; resize: vertical; font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+.check { display: flex; gap: 12px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.check small { display: block; color: var(--muted); }
+.stack { display: grid; gap: 10px; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 14px 16px; font-weight: 600; cursor: pointer; min-height: 48px; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn.ghost { background: transparent; }
+.btn.danger { color: var(--bad); }
+.btn:disabled { opacity: .5; }
+.btn.sm { padding: 8px 12px; min-height: 40px; font-size: .9rem; }
+.link { background: none; border: 0; color: var(--muted); padding: 6px 0; text-align: left; cursor: pointer; font-weight: 600; }
+.fine { color: var(--muted); font-size: .85rem; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.steps { display: flex; flex-direction: column; gap: 18px; }
+.block { display: grid; gap: 8px; }
+.status { min-height: 1.4em; color: var(--muted); }
+.status.err { color: var(--bad); }
+.status.ok { color: var(--good); }
+
+/* Game */
+#game { gap: 8px; }
+.bar { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.av { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--panel); border: 2px solid var(--line); flex: none; transition: box-shadow .12s, border-color .12s; }
+.av.speaking { border-color: var(--accent); box-shadow: 0 0 0 4px var(--last); }
+.who { min-width: 0; display: grid; }
+.who b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cap { font: 15px/1.1 var(--glyphs); min-height: 17px; letter-spacing: -.04em; color: var(--muted); }
+.cap .w { color: var(--wp); -webkit-text-stroke: .6px var(--wp-stroke); }
+.cap .b { color: var(--bp); }
+.cap i { font: 600 .75rem var(--font); font-style: normal; margin-left: 6px; color: var(--muted); letter-spacing: 0; }
+.turnDot { margin-left: auto; width: 12px; height: 12px; border-radius: 50%; background: transparent; border: 2px solid var(--line); flex: none; }
+.turnDot.on { background: var(--accent); border-color: var(--accent); }
+
+.boardWrap { container-type: inline-size; width: 100%; }
+#board { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr)); aspect-ratio: 1; width: 100%; border-radius: 8px; overflow: hidden; user-select: none; -webkit-user-select: none; box-shadow: 0 2px 0 var(--line); }
+.sq { position: relative; border: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; overflow: hidden; display: grid; place-items: center; cursor: pointer; background: var(--sq-light); font-family: var(--glyphs); font-size: 9vw; font-size: 9.6cqw; line-height: 1; }
+.sq.dk { background: var(--sq-dark); }
+.sq.last::before, .sq.sel::before, .sq.chk::before { content: ""; position: absolute; inset: 0; }
+.sq.last::before { background: var(--last); }
+.sq.sel::before { background: rgba(255,255,255,.35); box-shadow: inset 0 0 0 3px var(--accent); }
+.sq.chk::before { background: radial-gradient(circle, rgba(214,69,69,.95) 0, rgba(214,69,69,.55) 45%, rgba(214,69,69,0) 75%); }
+.sq.dest::after { content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(20,32,44,.38); }
+.sq.dest.cap::after { width: 86%; height: 86%; background: none; border: 4px solid rgba(20,32,44,.38); }
+.sq .pc { position: relative; z-index: 1; font-variant-emoji: text; }
+.pc.w { color: var(--wp); -webkit-text-stroke: 1px var(--wp-stroke); text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+.pc.b { color: var(--bp); -webkit-text-stroke: .5px var(--bp-stroke); }
+.rk, .fl { position: absolute; z-index: 2; font: 700 11px/1 var(--font); -webkit-text-stroke: 0; opacity: .85; pointer-events: none; }
+.rk { top: 3px; left: 4px; } .fl { bottom: 3px; right: 4px; }
+.sq .rk, .sq .fl { color: var(--sq-dark); }
+.sq.dk .rk, .sq.dk .fl { color: var(--sq-light); }
+
+#statusLine { text-align: center; font-weight: 600; min-height: 1.5em; padding: 2px 0; }
+#statusLine.alert { color: var(--bad); }
+.controls { display: flex; gap: 8px; align-items: stretch; }
+.mic { width: 64px; height: 64px; border-radius: 50%; border: 0; flex: none; display: grid; place-items: center; background: var(--good); color: #fff; cursor: pointer; transition: background .12s; }
+.mic svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mic.muted { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+.mic.off { background: var(--panel); color: var(--muted); border: 1px dashed var(--line); opacity: .7; }
+.btns { display: flex; gap: 8px; flex: 1; flex-wrap: wrap; align-content: center; }
+.btns .btn { flex: 1 1 auto; }
+#moves { display: flex; gap: 6px; overflow-x: auto; white-space: nowrap; padding: 6px 2px; font: 600 .9rem ui-monospace, Menlo, Consolas, monospace; color: var(--muted); min-height: 36px; scrollbar-width: none; }
+#moves::-webkit-scrollbar { display: none; }
+#moves .n { opacity: .6; }
+#moves .m { color: var(--ink); }
+#moves .m.cur { background: var(--last); border-radius: 4px; padding: 0 3px; }
+
+#modal { position: fixed; inset: 0; background: rgba(8,12,16,.6); display: grid; place-items: center; padding: 20px; z-index: 50; }
+.sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; width: min(100%, 360px); display: grid; gap: 14px; }
+.sheet h3 { font-size: 1.15rem; }
+.sheet p { color: var(--muted); }
+.sheet .opts { display: grid; gap: 8px; }
+.promoRow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.promoRow button { aspect-ratio: 1; border-radius: 12px; border: 1px solid var(--line); background: var(--sq-light); font: 12cqw/1 var(--glyphs); font-size: 3rem; cursor: pointer; }
+#toast { position: fixed; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 999px; z-index: 60; max-width: 90vw; font-size: .9rem; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<audio id="remoteAudio" autoplay playsinline></audio>
+<main id="app">
+
+  <section id="menu" class="screen">
+    <header class="brand">
+      <div class="logo" aria-hidden="true">&#9822;&#xFE0E;</div>
+      <h1>Knightcall</h1>
+      <p>Chess with a voice call built in.</p>
+    </header>
+    <label class="field"><span>Your name</span><input type="text" id="nameInput" maxlength="16" placeholder="Player" autocomplete="off"></label>
+    <label class="check"><input type="checkbox" id="voiceCheck" checked><span>Voice chat<small>Asks for microphone access</small></span></label>
+    <div class="stack">
+      <button class="btn primary" id="btnHost">Host a game</button>
+      <button class="btn" id="btnJoin">Join a game</button>
+      <button class="btn ghost" id="btnLocal">Pass &amp; play on this phone</button>
+    </div>
+    <p class="fine">Two phones connect directly. No account, no server: you swap two short codes in any chat app, then play and talk.</p>
+  </section>
+
+  <section id="connect" class="screen" hidden>
+    <button class="link" id="connBack">&lsaquo; Back</button>
+    <h2 id="connTitle">Host a game</h2>
+    <div class="steps" id="steps">
+      <div class="block" id="blockOut" hidden>
+        <div class="stepHead" id="outHead"></div>
+        <textarea id="codeOut" readonly spellcheck="false"></textarea>
+        <div class="row"><button class="btn sm" id="copyOut">Copy</button><button class="btn sm" id="shareOut" hidden>Share</button></div>
+      </div>
+      <div class="block" id="blockIn">
+        <div class="stepHead" id="inHead"></div>
+        <textarea id="codeIn" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste the code here"></textarea>
+        <div class="row"><button class="btn sm" id="pasteIn">Paste</button><button class="btn sm primary" id="actionIn">Connect</button></div>
+      </div>
+    </div>
+    <p id="connStatus" class="status"></p>
+  </section>
+
+  <section id="game" class="screen" hidden>
+    <div class="bar" id="topBar">
+      <div class="av" id="topAv">?</div>
+      <div class="who"><b id="topName">Opponent</b><span class="cap" id="topCap"></span></div>
+      <div class="turnDot" id="topDot"></div>
+    </div>
+    <div class="boardWrap"><div id="board" role="grid" aria-label="Chess board"></div></div>
+    <div class="bar" id="botBar">
+      <div class="av" id="botAv">Y</div>
+      <div class="who"><b id="botName">You</b><span class="cap" id="botCap"></span></div>
+      <div class="turnDot" id="botDot"></div>
+    </div>
+    <div id="statusLine" aria-live="polite"></div>
+    <div class="controls">
+      <button class="mic" id="micBtn" aria-label="Microphone" hidden></button>
+      <div class="btns" id="gameBtns"></div>
+    </div>
+    <div id="moves" aria-label="Move list"></div>
+  </section>
+</main>
+
+<div id="modal" hidden><div class="sheet" id="sheet"></div></div>
+<div id="toast" hidden></div>
+
+<script>
+// Knightcall chess engine: full legal rules, SAN, game-end detection.
+// Board: 64-array, index = rank*8 + file, rank 0 is the 8th rank (top, black side).
+// Pieces: uppercase = white, lowercase = black, null = empty.
+(function (root) {
+  'use strict';
+
+  const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const FILES = 'abcdefgh';
+  const KN = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+  const KG = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+  const BD = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+  const RD = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+  const color = (p) => (p === null ? null : p === p.toUpperCase() ? 'w' : 'b');
+  const other = (c) => (c === 'w' ? 'b' : 'w');
+  const sqName = (i) => FILES[i & 7] + (8 - (i >> 3));
+  const inb = (r, f) => r >= 0 && r < 8 && f >= 0 && f < 8;
+
+  function fromFEN(fen) {
+    const parts = fen.trim().split(/\s+/);
+    const board = new Array(64).fill(null);
+    let i = 0;
+    for (const ch of parts[0]) {
+      if (ch === '/') continue;
+      if (ch >= '1' && ch <= '8') i += +ch;
+      else board[i++] = ch;
+    }
+    const ep = parts[3] && parts[3] !== '-' ? FILES.indexOf(parts[3][0]) + (8 - +parts[3][1]) * 8 : -1;
+    return {
+      board,
+      turn: parts[1] || 'w',
+      castling: parts[2] && parts[2] !== '-' ? parts[2] : '',
+      ep,
+      half: +(parts[4] || 0),
+      full: +(parts[5] || 1),
+    };
+  }
+
+  function attacked(b, sq, by) {
+    const r = sq >> 3, f = sq & 7;
+    const pr = by === 'w' ? r + 1 : r - 1;
+    const pawn = by === 'w' ? 'P' : 'p';
+    if (pr >= 0 && pr < 8) {
+      if (f > 0 && b[pr * 8 + f - 1] === pawn) return true;
+      if (f < 7 && b[pr * 8 + f + 1] === pawn) return true;
+    }
+    const knight = by === 'w' ? 'N' : 'n';
+    for (const [dr, df] of KN) {
+      const rr = r + dr, ff = f + df;
+      if (inb(rr, ff) && b[rr * 8 + ff] === knight) return true;
+    }
+    const king = by === 'w' ? 'K' : 'k';
+    for (const [dr, df] of KG) {
+      const rr = r + dr, ff = f + df;
+      if (inb(rr, ff) && b[rr * 8 + ff] === king) return true;
+    }
+    const bishop = by === 'w' ? 'B' : 'b', rook = by === 'w' ? 'R' : 'r', queen = by === 'w' ? 'Q' : 'q';
+    for (const [dr, df] of BD) {
+      let rr = r + dr, ff = f + df;
+      while (inb(rr, ff)) {
+        const p = b[rr * 8 + ff];
+        if (p) { if (p === bishop || p === queen) return true; break; }
+        rr += dr; ff += df;
+      }
+    }
+    for (const [dr, df] of RD) {
+      let rr = r + dr, ff = f + df;
+      while (inb(rr, ff)) {
+        const p = b[rr * 8 + ff];
+        if (p) { if (p === rook || p === queen) return true; break; }
+        rr += dr; ff += df;
+      }
+    }
+    return false;
+  }
+
+  function kingSquare(b, c) {
+    const k = c === 'w' ? 'K' : 'k';
+    for (let i = 0; i < 64; i++) if (b[i] === k) return i;
+    return -1;
+  }
+
+  function pseudoMoves(s) {
+    const b = s.board, us = s.turn, them = other(us), out = [];
+    const add = (from, to, piece, capture, flag, promo) =>
+      out.push({ from, to, piece, capture: capture || null, flag: flag || '', promo: promo || null });
+
+    for (let i = 0; i < 64; i++) {
+      const p = b[i];
+      if (!p || color(p) !== us) continue;
+      const r = i >> 3, f = i & 7, t = p.toLowerCase();
+
+      if (t === 'p') {
+        const dir = us === 'w' ? -1 : 1, startR = us === 'w' ? 6 : 1, lastR = us === 'w' ? 0 : 7;
+        const r1 = r + dir;
+        if (r1 < 0 || r1 > 7) continue;
+        if (!b[r1 * 8 + f]) {
+          if (r1 === lastR) for (const pr of 'qrbn') add(i, r1 * 8 + f, p, null, '', pr);
+          else {
+            add(i, r1 * 8 + f, p);
+            if (r === startR && !b[(r + 2 * dir) * 8 + f]) add(i, (r + 2 * dir) * 8 + f, p, null, 'd');
+          }
+        }
+        for (const df of [-1, 1]) {
+          const ff = f + df;
+          if (ff < 0 || ff > 7) continue;
+          const to = r1 * 8 + ff, target = b[to];
+          if (target && color(target) === them) {
+            if (r1 === lastR) for (const pr of 'qrbn') add(i, to, p, target, '', pr);
+            else add(i, to, p, target);
+          } else if (!target && to === s.ep) add(i, to, p, us === 'w' ? 'p' : 'P', 'e');
+        }
+      } else if (t === 'n' || t === 'k') {
+        for (const [dr, df] of t === 'n' ? KN : KG) {
+          const rr = r + dr, ff = f + df;
+          if (!inb(rr, ff)) continue;
+          const target = b[rr * 8 + ff];
+          if (!target || color(target) === them) add(i, rr * 8 + ff, p, target);
+        }
+      } else {
+        const dirs = t === 'b' ? BD : t === 'r' ? RD : BD.concat(RD);
+        for (const [dr, df] of dirs) {
+          let rr = r + dr, ff = f + df;
+          while (inb(rr, ff)) {
+            const target = b[rr * 8 + ff];
+            if (!target) add(i, rr * 8 + ff, p);
+            else { if (color(target) === them) add(i, rr * 8 + ff, p, target); break; }
+            rr += dr; ff += df;
+          }
+        }
+      }
+    }
+
+    // Castling
+    const home = us === 'w' ? 60 : 4;
+    const king = us === 'w' ? 'K' : 'k', rook = us === 'w' ? 'R' : 'r';
+    if (b[home] === king && !attacked(b, home, them)) {
+      const ks = us === 'w' ? 'K' : 'k', qs = us === 'w' ? 'Q' : 'q';
+      if (s.castling.includes(ks) && b[home + 3] === rook && !b[home + 1] && !b[home + 2] &&
+          !attacked(b, home + 1, them) && !attacked(b, home + 2, them))
+        add(home, home + 2, king, null, 'K');
+      if (s.castling.includes(qs) && b[home - 4] === rook && !b[home - 1] && !b[home - 2] && !b[home - 3] &&
+          !attacked(b, home - 1, them) && !attacked(b, home - 2, them))
+        add(home, home - 2, king, null, 'Q');
+    }
+    return out;
+  }
+
+  const RIGHTS = { 60: 'KQ', 63: 'K', 56: 'Q', 4: 'kq', 7: 'k', 0: 'q' };
+
+  function apply(s, m) {
+    const b = s.board.slice(), us = s.turn;
+    b[m.to] = m.promo ? (us === 'w' ? m.promo.toUpperCase() : m.promo.toLowerCase()) : m.piece;
+    b[m.from] = null;
+    if (m.flag === 'e') b[m.to + (us === 'w' ? 8 : -8)] = null;
+    if (m.flag === 'K') { b[m.to - 1] = b[m.to + 1]; b[m.to + 1] = null; }
+    if (m.flag === 'Q') { b[m.to + 1] = b[m.to - 2]; b[m.to - 2] = null; }
+    let c = s.castling;
+    for (const sq of [m.from, m.to]) {
+      if (RIGHTS[sq]) for (const ch of RIGHTS[sq]) c = c.replace(ch, '');
+    }
+    return {
+      board: b,
+      turn: other(us),
+      castling: c,
+      ep: m.flag === 'd' ? (m.from + m.to) >> 1 : -1,
+      half: m.piece.toLowerCase() === 'p' || m.capture ? 0 : s.half + 1,
+      full: us === 'b' ? s.full + 1 : s.full,
+    };
+  }
+
+  function legalMoves(s) {
+    const them = other(s.turn);
+    return pseudoMoves(s).filter((m) => {
+      const n = apply(s, m);
+      const k = kingSquare(n.board, s.turn);
+      return k >= 0 && !attacked(n.board, k, them);
+    });
+  }
+
+  function inCheck(s) {
+    const k = kingSquare(s.board, s.turn);
+    return k >= 0 && attacked(s.board, k, other(s.turn));
+  }
+
+  function san(s, m, legal) {
+    legal = legal || legalMoves(s);
+    let str;
+    if (m.flag === 'K') str = 'O-O';
+    else if (m.flag === 'Q') str = 'O-O-O';
+    else {
+      const t = m.piece.toLowerCase();
+      str = '';
+      if (t === 'p') {
+        if (m.capture) str += FILES[m.from & 7] + 'x';
+        str += sqName(m.to);
+        if (m.promo) str += '=' + m.promo.toUpperCase();
+      } else {
+        str += t.toUpperCase();
+        const rivals = legal.filter((o) => o !== m && o.piece === m.piece && o.to === m.to && o.from !== m.from);
+        if (rivals.length) {
+          const sameFile = rivals.some((o) => (o.from & 7) === (m.from & 7));
+          const sameRank = rivals.some((o) => (o.from >> 3) === (m.from >> 3));
+          if (!sameFile) str += FILES[m.from & 7];
+          else if (!sameRank) str += 8 - (m.from >> 3);
+          else str += sqName(m.from);
+        }
+        if (m.capture) str += 'x';
+        str += sqName(m.to);
+      }
+    }
+    const n = apply(s, m);
+    if (inCheck(n)) str += legalMoves(n).length ? '+' : '#';
+    return str;
+  }
+
+  function epCapturable(s) {
+    if (s.ep < 0) return false;
+    const f = s.ep & 7;
+    const pawn = s.turn === 'w' ? 'P' : 'p';
+    const row = s.turn === 'w' ? (s.ep >> 3) + 1 : (s.ep >> 3) - 1;
+    for (const df of [-1, 1]) {
+      const ff = f + df;
+      if (ff >= 0 && ff < 8 && s.board[row * 8 + ff] === pawn) return true;
+    }
+    return false;
+  }
+
+  function key(s) {
+    return s.board.map((p) => p || '.').join('') + s.turn + s.castling + (epCapturable(s) ? s.ep : '');
+  }
+
+  function insufficient(b) {
+    const minors = [];
+    for (let i = 0; i < 64; i++) {
+      const p = b[i];
+      if (!p) continue;
+      const t = p.toLowerCase();
+      if (t === 'k') continue;
+      if (t === 'p' || t === 'r' || t === 'q') return false;
+      minors.push({ t, sq: ((i >> 3) + (i & 7)) & 1 });
+    }
+    if (minors.length <= 1) return true;
+    return minors.every((m) => m.t === 'b' && m.sq === minors[0].sq);
+  }
+
+  // keys: array of position keys played so far, including the current position
+  function status(s, keys) {
+    const legal = legalMoves(s), chk = inCheck(s);
+    if (!legal.length) return chk ? { over: true, result: 'checkmate', winner: other(s.turn) } : { over: true, result: 'stalemate' };
+    if (insufficient(s.board)) return { over: true, result: 'insufficient' };
+    if (s.half >= 100) return { over: true, result: 'fifty' };
+    if (keys) {
+      const k = key(s);
+      let n = 0;
+      for (const x of keys) if (x === k) n++;
+      if (n >= 3) return { over: true, result: 'repetition' };
+    }
+    return { over: false, check: chk };
+  }
+
+  function perft(s, d) {
+    if (d === 0) return 1;
+    const moves = legalMoves(s);
+    if (d === 1) return moves.length;
+    let n = 0;
+    for (const m of moves) n += perft(apply(s, m), d - 1);
+    return n;
+  }
+
+  const api = { START_FEN, FILES, fromFEN, legalMoves, apply, inCheck, status, san, key, sqName, color, other, perft, kingSquare };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Chess = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+(function () {
+'use strict';
+const C = window.Chess;
+const $ = (id) => document.getElementById(id);
+const ICE = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] };
+const NATIVE = window.KnightcallNative || null;
+const GLYPH = { p: '♟', n: '♞', b: '♝', r: '♜', q: '♛', k: '♚' };
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+const INIT = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+const PNAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+const glyph = (t) => GLYPH[t] + '︎';
+
+/* ---------- small helpers ---------- */
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+function show(id) { for (const s of ['menu', 'connect', 'game']) $(s).hidden = s !== id; window.scrollTo(0, 0); }
+let toastT;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2600); }
+function vib(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+
+function closeModal() { $('modal').hidden = true; $('sheet').replaceChildren(); }
+function ask(o) {
+  const sh = $('sheet'); sh.replaceChildren();
+  const h = document.createElement('h3'); h.textContent = o.title; sh.append(h);
+  if (o.text) { const p = document.createElement('p'); p.textContent = o.text; sh.append(p); }
+  if (o.node) sh.append(o.node);
+  const box = document.createElement('div'); box.className = 'opts';
+  for (const b of o.buttons || []) {
+    const el = document.createElement('button');
+    el.className = 'btn' + (b.primary ? ' primary' : '') + (b.danger ? ' danger' : '');
+    el.textContent = b.label;
+    el.onclick = () => { closeModal(); b.run && b.run(); };
+    box.append(el);
+  }
+  sh.append(box);
+  $('modal').hidden = false;
+}
+
+/* ---------- connection codes ---------- */
+function b64enc(bytes) {
+  let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64dec(str) {
+  str = str.replace(/-/g, '+').replace(/_/g, '/'); while (str.length % 4) str += '=';
+  const s = atob(str), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out;
+}
+async function encodeDesc(desc) {
+  const json = JSON.stringify({ t: desc.type, s: desc.sdp });
+  if (window.CompressionStream) {
+    const buf = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+    return 'K1.' + b64enc(new Uint8Array(buf));
+  }
+  return 'K0.' + b64enc(new TextEncoder().encode(json));
+}
+async function decodeDesc(text) {
+  const clean = text.replace(/\s+/g, '');
+  const m = clean.match(/K([01])\.([A-Za-z0-9_-]+)/);
+  if (!m) throw new Error('That does not look like a Knightcall code.');
+  const bytes = b64dec(m[2]); let json;
+  if (m[1] === '1') {
+    if (!window.DecompressionStream) throw new Error('This browser cannot read that code.');
+    json = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  } else json = new TextDecoder().decode(bytes);
+  const o = JSON.parse(json);
+  if (!o.t || !o.s) throw new Error('The code is damaged. Copy it again.');
+  return { type: o.t, sdp: o.s };
+}
+function waitIce(pc) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((res) => {
+    const t = setTimeout(res, 6000);
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
+  });
+}
+
+/* ---------- peer + voice ---------- */
+let pc = null, dc = null, role = null, localStream = null, micOn = false, micState = 'off';
+let myName = 'Player', oppName = 'Opponent', stopLevels = [];
+let connTimer = null;
+
+async function getMic() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return { err: 'Microphone is not available in this browser context.' };
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+    return { stream: s };
+  } catch (e) { return { err: e && e.name === 'NotAllowedError' ? 'Microphone permission was denied. Playing without voice.' : 'Could not open the microphone. Playing without voice.' }; }
+}
+function watchLevel(stream, el) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; const ctx = new AC();
+    if (ctx.resume) ctx.resume();
+    const an = ctx.createAnalyser(); an.fftSize = 256; ctx.createMediaStreamSource(stream).connect(an);
+    const data = new Uint8Array(an.frequencyBinCount); let t;
+    const tick = () => { an.getByteFrequencyData(data); let s = 0; for (let i = 0; i < data.length; i++) s += data[i]; el.classList.toggle('speaking', s / data.length > 12); t = setTimeout(tick, 130); };
+    tick();
+    return () => { clearTimeout(t); el.classList.remove('speaking'); try { ctx.close(); } catch (e) {} };
+  } catch (e) { return () => {}; }
+}
+function makePC() {
+  pc = new RTCPeerConnection(ICE);
+  pc.ontrack = (e) => {
+    const a = $('remoteAudio'); a.srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]);
+    const p = a.play(); if (p && p.catch) p.catch(() => {});
+    if ($('game').hidden === false) attachRemoteLevel();
+  };
+  pc.onconnectionstatechange = () => {
+    const st = pc.connectionState;
+    if (st === 'connected') { clearTimeout(connTimer); }
+    if (st === 'failed') lost('The connection failed. Some networks block direct connections; try Wi-Fi on both phones.');
+    if (st === 'disconnected') { clearTimeout(connTimer); connTimer = setTimeout(() => { if (pc && pc.connectionState !== 'connected') lost('Connection lost.'); }, 6000); }
+  };
+  return pc;
+}
+function setupDC(ch) {
+  dc = ch;
+  ch.onopen = () => {
+    send({ t: 'hello', name: myName });
+    if (role === 'host') {
+      const mine = Math.random() < 0.5 ? 'w' : 'b';
+      send({ t: 'start', yourColor: C.other(mine) });
+      newGame(mine, 'online');
+    }
+  };
+  ch.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } onMsg(m); };
+  ch.onclose = () => lost('Opponent left the game.');
+}
+function send(o) { try { if (dc && dc.readyState === 'open') dc.send(JSON.stringify(o)); } catch (e) {} }
+function teardown() {
+  clearTimeout(connTimer);
+  stopLevels.forEach((f) => f()); stopLevels = [];
+  try { dc && (dc.onclose = null, dc.close()); } catch (e) {}
+  try { pc && (pc.onconnectionstatechange = null, pc.close()); } catch (e) {}
+  if (localStream) localStream.getTracks().forEach((t) => t.stop());
+  pc = dc = localStream = null; micState = 'off'; micOn = false; $('remoteAudio').srcObject = null;
+}
+function lost(msg) {
+  if (G && !G.disc && G.mode === 'online') { G.disc = true; G.sel = null; render(); ask({ title: 'Disconnected', text: msg, buttons: [{ label: 'Back to menu', primary: true, run: leave }] }); }
+  else if (!G) setConn(msg, 'err');
+}
+function attachRemoteLevel() {
+  const a = $('remoteAudio');
+  if (!a.srcObject) return;
+  stopLevels.push(watchLevel(a.srcObject, $('topAv')));
+}
+function attachLocalLevel() { if (localStream) stopLevels.push(watchLevel(localStream, $('botAv'))); }
+
+/* ---------- connect screen ---------- */
+function setConn(msg, cls) { const s = $('connStatus'); s.textContent = msg || ''; s.className = 'status' + (cls ? ' ' + cls : ''); }
+function readName() { myName = ($('nameInput').value.trim() || 'Player').slice(0, 16); store('kc-name', myName); }
+async function prepareMic() {
+  localStream = null; micState = 'off';
+  if (!$('voiceCheck').checked) return;
+  setConn('Asking for microphone access…');
+  const r = await getMic();
+  if (r.stream) { localStream = r.stream; micOn = true; micState = 'live'; }
+  else { setConn(r.err, 'err'); }
+}
+function copyText(text, ta) {
+  const done = () => toast('Copied');
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  function fallback() { try { ta.focus(); ta.select(); document.execCommand('copy') ? done() : toast('Press and hold to copy'); } catch (e) { toast('Press and hold to copy'); } }
+}
+function shareText(text) {
+  if (NATIVE && NATIVE.share) { NATIVE.share(text); return; }
+  if (navigator.share) navigator.share({ text }).catch(() => {});
+}
+async function pasteInto(ta) {
+  try {
+    let t = NATIVE && NATIVE.paste ? NATIVE.paste() : await navigator.clipboard.readText();
+    if (t) { ta.value = t.trim(); return; }
+  } catch (e) {}
+  toast('Press and hold in the box to paste');
+}
+function showCodeOut(code, head) {
+  $('codeOut').value = code; $('outHead').textContent = head; $('blockOut').hidden = false;
+  $('shareOut').hidden = !(NATIVE && NATIVE.share) && !navigator.share;
+}
+
+async function startHost() {
+  readName(); role = 'host'; teardown(); G = null;
+  show('connect'); $('connTitle').textContent = 'Host a game';
+  $('blockOut').hidden = true; $('codeIn').value = ''; $('blockIn').hidden = false;
+  $('steps').style.flexDirection = 'column';
+  $('blockOut').style.order = 1; $('blockIn').style.order = 2;
+  $('inHead').textContent = '2. Paste the reply code your friend sends back';
+  $('actionIn').textContent = 'Connect'; $('actionIn').disabled = true; $('codeIn').disabled = true;
+  await prepareMic();
+  try {
+    setConn('Creating your code…');
+    makePC(); setupDC(pc.createDataChannel('chess'));
+    if (localStream) localStream.getAudioTracks().forEach((t) => pc.addTrack(t, localStream));
+    else pc.addTransceiver('audio', { direction: 'recvonly' });
+    await pc.setLocalDescription(await pc.createOffer());
+    await waitIce(pc);
+    showCodeOut(await encodeDesc(pc.localDescription), '1. Send this code to your friend');
+    $('actionIn').disabled = false; $('codeIn').disabled = false;
+    setConn('Waiting for the reply code…');
+  } catch (e) { setConn('Could not create a code: ' + (e.message || e), 'err'); }
+}
+async function hostConnect() {
+  try {
+    setConn('Connecting…');
+    await pc.setRemoteDescription(await decodeDesc($('codeIn').value));
+    $('actionIn').disabled = true;
+    connTimer = setTimeout(() => { if (!G) setConn('Still waiting. Check the code was pasted fully, and that both phones are online.', 'err'); }, 20000);
+  } catch (e) { setConn(e.message || 'That code did not work.', 'err'); }
+}
+function startJoin() {
+  readName(); role = 'join'; teardown(); G = null;
+  show('connect'); $('connTitle').textContent = 'Join a game';
+  $('blockOut').hidden = true; $('codeIn').value = ''; $('codeIn').disabled = false; $('blockIn').hidden = false;
+  $('blockIn').style.order = 1; $('blockOut').style.order = 2;
+  $('inHead').textContent = '1. Paste the code from the host';
+  $('actionIn').textContent = 'Create reply code'; $('actionIn').disabled = false;
+  setConn('');
+}
+async function joinCreate() {
+  try {
+    const offer = await decodeDesc($('codeIn').value);
+    $('actionIn').disabled = true;
+    await prepareMic();
+    setConn('Creating your reply…');
+    makePC(); pc.ondatachannel = (e) => setupDC(e.channel);
+    await pc.setRemoteDescription(offer);
+    if (localStream) localStream.getAudioTracks().forEach((t) => pc.addTrack(t, localStream));
+    await pc.setLocalDescription(await pc.createAnswer());
+    await waitIce(pc);
+    showCodeOut(await encodeDesc(pc.localDescription), '2. Send this reply code back to the host');
+    setConn('Waiting for the host to connect…');
+  } catch (e) { $('actionIn').disabled = false; setConn(e.message || 'That code did not work.', 'err'); }
+}
+
+/* ---------- game state ---------- */
+let G = null;
+const cur = () => (G.hist.length ? G.hist[G.hist.length - 1].state : G.start);
+const keysNow = () => [C.key(G.start)].concat(G.hist.map((h) => h.key));
+
+function newGame(myColor, mode) {
+  const start = C.fromFEN(C.START_FEN);
+  G = { start, hist: [], mode, myColor: mode === 'local' ? null : myColor, flipped: mode === 'online' && myColor === 'b', sel: null, over: null, legal: null, disc: false, wantRematch: false, oppRematch: false, drawSent: false };
+  G.legal = C.legalMoves(start);
+  show('game');
+  $('topName').textContent = mode === 'local' ? 'Black' : oppName;
+  $('botName').textContent = mode === 'local' ? 'White' : myName + ' (you)';
+  $('topAv').textContent = ($('topName').textContent[0] || '?').toUpperCase();
+  $('botAv').textContent = (myName[0] || 'Y').toUpperCase();
+  stopLevels.forEach((f) => f()); stopLevels = [];
+  if (mode === 'online') { attachRemoteLevel(); attachLocalLevel(); }
+  buildBoard(); buildButtons(); render();
+}
+
+/* ---------- board ---------- */
+const sqEls = [];
+function buildBoard() {
+  const b = $('board'); b.replaceChildren(); sqEls.length = 0;
+  for (let i = 0; i < 64; i++) {
+    const el = document.createElement('button'); el.className = 'sq'; el.dataset.i = i; el.type = 'button';
+    b.append(el); sqEls[i] = el;
+  }
+  b.onclick = (e) => { const el = e.target.closest('.sq'); if (el) onTap(+el.dataset.i); };
+}
+function render() {
+  if (!G) return;
+  const s = cur(), last = G.hist.length ? G.hist[G.hist.length - 1].move : null;
+  const dests = new Map(); if (G.sel !== null && !G.over) for (const m of G.legal) if (m.from === G.sel) dests.set(m.to, m);
+  const chkSq = !G.over || G.over.result === 'checkmate' ? (C.inCheck(s) ? C.kingSquare(s.board, s.turn) : -1) : -1;
+  const board = $('board');
+  const order = []; for (let k = 0; k < 64; k++) order.push(G.flipped ? 63 - k : k);
+  order.forEach((i, pos) => {
+    const el = sqEls[i]; board.append(el); // reorder DOM so grid shows the right orientation
+    const r = i >> 3, f = i & 7, p = s.board[i];
+    el.className = 'sq' + ((r + f) & 1 ? ' dk' : '') + (last && (last.from === i || last.to === i) ? ' last' : '') + (G.sel === i ? ' sel' : '') + (chkSq === i ? ' chk' : '') + (dests.has(i) ? ' dest' + (p || dests.get(i).flag === 'e' ? ' cap' : '') : '');
+    const row = pos >> 3, col = pos & 7;
+    el.replaceChildren();
+    if (col === 0) { const x = document.createElement('span'); x.className = 'rk'; x.textContent = 8 - r; el.append(x); }
+    if (row === 7) { const x = document.createElement('span'); x.className = 'fl'; x.textContent = C.FILES[f]; el.append(x); }
+    if (p) { const x = document.createElement('span'); x.className = 'pc ' + C.color(p); x.textContent = glyph(p.toLowerCase()); el.append(x); }
+    el.setAttribute('aria-label', C.sqName(i) + (p ? ', ' + (C.color(p) === 'w' ? 'white ' : 'black ') + PNAME[p.toLowerCase()] : ', empty'));
+  });
+  renderBars(s); renderStatus(s); renderMoves(); renderButtons();
+}
+function captured(s, c) { // pieces of color other(c) that are missing, i.e. captured by c
+  const have = { p: 0, n: 0, b: 0, r: 0, q: 0 }, foe = C.other(c);
+  for (const p of s.board) if (p && C.color(p) === foe && p.toLowerCase() !== 'k') have[p.toLowerCase()]++;
+  const gone = []; let value = 0;
+  for (const t of ['q', 'r', 'b', 'n', 'p']) for (let k = 0; k < Math.max(0, INIT[t] - have[t]); k++) { gone.push(t); value += VAL[t]; }
+  return { gone, value, foe };
+}
+function renderBars(s) {
+  const bottom = G.mode === 'local' ? (G.flipped ? 'b' : 'w') : (G.flipped ? 'b' : 'w'), top = C.other(bottom);
+  const cb = captured(s, bottom), ct = captured(s, top);
+  const fill = (el, c, diff) => {
+    el.replaceChildren(); const w = document.createElement('span'); w.className = c.foe;
+    w.textContent = c.gone.map(glyph).join(''); el.append(w);
+    if (diff > 0) { const i = document.createElement('i'); i.textContent = '+' + diff; el.append(i); }
+  };
+  fill($('botCap'), cb, cb.value - ct.value); fill($('topCap'), ct, ct.value - cb.value);
+  if (G.mode === 'local') { $('botName').textContent = bottom === 'w' ? 'White' : 'Black'; $('topName').textContent = top === 'w' ? 'White' : 'Black'; }
+  $('botDot').classList.toggle('on', !G.over && s.turn === bottom); $('topDot').classList.toggle('on', !G.over && s.turn === top);
+}
+function resultText(o) {
+  const me = G.myColor, local = G.mode === 'local';
+  const who = (c) => (local ? (c === 'w' ? 'White' : 'Black') : c === me ? 'You' : oppName);
+  switch (o.result) {
+    case 'checkmate': return local ? 'Checkmate. ' + who(o.winner) + ' wins.' : o.winner === me ? 'Checkmate. You win!' : 'Checkmate. ' + oppName + ' wins.';
+    case 'resign': return local ? who(o.winner) + ' wins by resignation.' : o.winner === me ? oppName + ' resigned. You win!' : 'You resigned.';
+    case 'stalemate': return 'Draw by stalemate.';
+    case 'insufficient': return 'Draw: not enough pieces to checkmate.';
+    case 'fifty': return 'Draw by the fifty-move rule.';
+    case 'repetition': return 'Draw by threefold repetition.';
+    case 'agreed': return 'Draw by agreement.';
+  }
+  return 'Game over.';
+}
+function renderStatus(s) {
+  const el = $('statusLine'); el.classList.remove('alert');
+  if (G.disc) { el.textContent = 'Disconnected'; el.classList.add('alert'); return; }
+  if (G.over) { el.textContent = resultText(G.over); return; }
+  const chk = C.inCheck(s);
+  if (G.mode === 'local') el.textContent = (s.turn === 'w' ? 'White' : 'Black') + ' to move' + (chk ? ' · Check' : '');
+  else el.textContent = (s.turn === G.myColor ? 'Your move' : oppName + ' is thinking') + (chk ? ' · Check' : '');
+  if (chk) el.classList.add('alert');
+}
+function renderMoves() {
+  const box = $('moves'); box.replaceChildren();
+  G.hist.forEach((h, i) => {
+    if (i % 2 === 0) { const n = document.createElement('span'); n.className = 'n'; n.textContent = i / 2 + 1 + '.'; box.append(n); }
+    const m = document.createElement('span'); m.className = 'm' + (i === G.hist.length - 1 ? ' cur' : ''); m.textContent = h.san; box.append(m);
+  });
+  box.scrollLeft = box.scrollWidth;
+}
+
+/* ---------- moves ---------- */
+function onTap(i) {
+  if (!G || G.over || G.disc) return;
+  const s = cur(), can = G.mode === 'local' || s.turn === G.myColor, p = s.board[i];
+  if (G.sel !== null && can) {
+    const c = G.legal.filter((m) => m.from === G.sel && m.to === i);
+    if (c.length > 1) return askPromo(c);
+    if (c.length === 1) return playMove(c[0]);
+  }
+  const mine = p && C.color(p) === s.turn && (G.mode === 'local' || C.color(p) === G.myColor);
+  G.sel = mine && G.sel !== i ? i : null;
+  render();
+}
+function askPromo(cands) {
+  const row = document.createElement('div'); row.className = 'promoRow'; const col = C.color(cands[0].piece);
+  for (const m of cands) {
+    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Promote to ' + PNAME[m.promo]);
+    const sp = document.createElement('span'); sp.className = 'pc ' + col; sp.textContent = glyph(m.promo); b.append(sp);
+    b.onclick = () => { closeModal(); playMove(m); }; row.append(b);
+  }
+  ask({ title: 'Promote pawn to', node: row, buttons: [{ label: 'Cancel', run: () => { G.sel = null; render(); } }] });
+}
+function playMove(m) { doMove(m); if (G.mode === 'online') send({ t: 'move', from: m.from, to: m.to, promo: m.promo }); }
+function doMove(m) {
+  const s = cur(), text = C.san(s, m, G.legal), ns = C.apply(s, m);
+  G.hist.push({ move: m, san: text, state: ns, key: C.key(ns) });
+  G.sel = null; G.legal = C.legalMoves(ns); G.drawSent = false;
+  const st = C.status(ns, keysNow());
+  vib(m.capture ? 25 : 12);
+  if (st.over) { G.over = st; render(); finishPrompt(); } else render();
+}
+function finishPrompt() {
+  const buttons = G.mode === 'online' ? [{ label: 'Rematch', primary: true, run: wantRematch }, { label: 'Close' }] : [{ label: 'New game', primary: true, run: () => newGame(null, 'local') }, { label: 'Close' }];
+  ask({ title: resultText(G.over), buttons });
+}
+function endGame(o) { if (!G || G.over) return; G.over = o; G.sel = null; render(); finishPrompt(); }
+
+/* ---------- game buttons ---------- */
+function mkBtn(label, fn, cls) { const b = document.createElement('button'); b.className = 'btn sm ' + (cls || ''); b.textContent = label; b.onclick = fn; return b; }
+function buildButtons() {
+  const box = $('gameBtns'); box.replaceChildren();
+  if (G.mode === 'online') {
+    box.append(mkBtn('Offer draw', offerDraw), mkBtn('Resign', confirmResign, 'danger'), mkBtn('Flip', flip), mkBtn('Rematch', wantRematch), mkBtn('Leave', confirmLeave));
+  } else {
+    box.append(mkBtn('Undo', undo), mkBtn('Flip', flip), mkBtn('New game', () => newGame(null, 'local')), mkBtn('Leave', leave));
+  }
+  box.querySelectorAll('button').forEach((b) => (b.dataset.k = b.textContent));
+}
+function renderButtons() {
+  const box = $('gameBtns');
+  box.querySelectorAll('button').forEach((b) => {
+    const k = b.dataset.k;
+    if (k === 'Rematch') { b.hidden = !G.over; b.textContent = G.wantRematch ? 'Waiting…' : 'Rematch'; b.disabled = G.disc || G.wantRematch; }
+    if (k === 'Offer draw' || k === 'Resign') { b.hidden = !!G.over; b.disabled = G.disc; b.textContent = k === 'Offer draw' && G.drawSent ? 'Draw offered' : k; }
+    if (k === 'Undo') b.disabled = !G.hist.length;
+  });
+  const mic = $('micBtn');
+  mic.hidden = G.mode !== 'online';
+  if (!mic.hidden) {
+    mic.className = 'mic' + (micState === 'live' ? '' : micState === 'muted' ? ' muted' : ' off');
+    const slash = micState === 'live' ? '' : '<line x1="4" y1="4" x2="20" y2="20"/>';
+    mic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>' + slash + '</svg>';
+    mic.setAttribute('aria-label', micState === 'live' ? 'Mute microphone' : micState === 'muted' ? 'Unmute microphone' : 'Microphone unavailable');
+  }
+}
+function flip() { G.flipped = !G.flipped; render(); }
+function undo() { if (!G || !G.hist.length) return; G.hist.pop(); G.over = null; G.sel = null; G.legal = C.legalMoves(cur()); closeModal(); render(); }
+function confirmResign() { ask({ title: 'Resign this game?', buttons: [{ label: 'Resign', danger: true, run: () => { send({ t: 'resign' }); endGame({ over: true, result: 'resign', winner: C.other(G.myColor) }); } }, { label: 'Keep playing', primary: true }] }); }
+function confirmLeave() { if (G.over || G.disc) return leave(); ask({ title: 'Leave the game?', text: 'This ends the connection for both of you.', buttons: [{ label: 'Leave', danger: true, run: leave }, { label: 'Stay', primary: true }] }); }
+function offerDraw() { if (G.drawSent || G.over) return; G.drawSent = true; send({ t: 'draw' }); toast('Draw offered'); renderButtons(); }
+function wantRematch() {
+  if (!G || !G.over || G.wantRematch || G.disc) return;
+  G.wantRematch = true; send({ t: 'rematch' });
+  if (G.oppRematch) startRematch(); else { renderButtons(); toast('Rematch requested'); }
+}
+function startRematch() { closeModal(); newGame(C.other(G.myColor), 'online'); }
+function leave() { closeModal(); teardown(); G = null; role = null; show('menu'); }
+
+function micToggle() {
+  if (!localStream) { toast('Microphone is not available'); return; }
+  micOn = !micOn; localStream.getAudioTracks().forEach((t) => (t.enabled = micOn)); micState = micOn ? 'live' : 'muted'; renderButtons();
+}
+
+/* ---------- incoming messages ---------- */
+function onMsg(m) {
+  switch (m.t) {
+    case 'hello': oppName = String(m.name || 'Opponent').slice(0, 16); if (G) { $('topName').textContent = oppName; $('topAv').textContent = oppName[0].toUpperCase(); } break;
+    case 'start': if (role === 'join' && (m.yourColor === 'w' || m.yourColor === 'b')) newGame(m.yourColor, 'online'); break;
+    case 'move': {
+      if (!G || G.over || G.mode !== 'online' || cur().turn === G.myColor) return;
+      const mv = G.legal.find((x) => x.from === m.from && x.to === m.to && (x.promo || null) === (m.promo || null));
+      if (mv) doMove(mv);
+      break;
+    }
+    case 'resign': if (G && !G.over) endGame({ over: true, result: 'resign', winner: G.myColor }); break;
+    case 'draw': if (G && !G.over) { ask({ title: oppName + ' offers a draw', buttons: [{ label: 'Accept', primary: true, run: () => { send({ t: 'draw-ok' }); endGame({ over: true, result: 'agreed' }); } }, { label: 'Decline', run: () => send({ t: 'draw-no' }) }] }); } break;
+    case 'draw-ok': if (G && !G.over && G.drawSent) endGame({ over: true, result: 'agreed' }); break;
+    case 'draw-no': if (G) { G.drawSent = false; renderButtons(); toast(oppName + ' declined the draw'); } break;
+    case 'rematch':
+      if (!G || !G.over) return;
+      G.oppRematch = true;
+      if (G.wantRematch) startRematch();
+      else ask({ title: oppName + ' wants a rematch', text: 'Colors will swap.', buttons: [{ label: 'Accept', primary: true, run: wantRematch }, { label: 'Not now' }] });
+      break;
+  }
+}
+
+/* ---------- wire up ---------- */
+$('nameInput').value = store('kc-name') || '';
+$('btnHost').onclick = startHost;
+$('btnJoin').onclick = startJoin;
+$('btnLocal').onclick = () => { readName(); teardown(); role = null; newGame(null, 'local'); };
+$('connBack').onclick = () => { teardown(); G = null; show('menu'); };
+$('copyOut').onclick = () => copyText($('codeOut').value, $('codeOut'));
+$('shareOut').onclick = () => shareText($('codeOut').value);
+$('pasteIn').onclick = () => pasteInto($('codeIn'));
+$('actionIn').onclick = () => (role === 'host' ? hostConnect() : joinCreate());
+$('micBtn').onclick = micToggle;
+$('codeOut').onfocus = (e) => e.target.select();
+$('modal').onclick = (e) => { if (e.target === $('modal') && G && G.over) closeModal(); };
+if (!window.RTCPeerConnection) { $('btnHost').disabled = true; $('btnJoin').disabled = true; $('btnHost').textContent = 'Online play is not supported here'; }
+})();
+</script>
+</body>
+</html>
